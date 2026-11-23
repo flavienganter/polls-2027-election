@@ -1,25 +1,14 @@
 data {
-  
+
   // Poll data
   int N;
   int id_cand;
   array[N] int tot_eff;
-  array[N] real<lower=0,upper=1> vshare_raw;
-  array[N] int rounding_ind;
-  array[N] int r_0;
-  int N_0;
-  array[N] int r_1;
-  int N_1;
-  array[N] int r_2;
-  int N_2;
-  array[N] int r_3;
-  int N_3;
-  array[N] int r_4;
-  int N_4;
-  array[N] int r_5;
-  int N_5;
-  array[N] int r_6;
-  int N_6;
+  vector<lower=0,upper=1>[N] lo;     // Lower bound of the rounding interval
+  vector<lower=0,upper=1>[N] hi;     // Upper bound of the rounding interval
+  array[N] int<lower=0,upper=2> lik_type; // 0: density x width (fine rounding),
+                                          // 1: exact interval probability,
+                                          // 2: truncated value (lower bound = 0)
   array[N] int id_poll;
   int P;
   array[N] int id_date;
@@ -29,23 +18,35 @@ data {
   int<lower=0> K;     // Number of scenario dummies for this candidate
   matrix[N,K] X;      // Scenario dummies (centered)
   vector[K] x_ref;    // Reference scenario (centered)
-  
-  // Splines
-  int num_knots;
-  vector[num_knots] knots;
-  int spline_degree;
-  int num_basis;
-  int D;
-  matrix[num_basis,D] S;
-  
+
+  // Random walk
+  int<lower=2> W;     // Number of weekly nodes
+  int D;              // Number of days
+  matrix[W,D] S;      // Linear interpolation weights (days between two weekly nodes)
+  real<lower=0> sigma_scale; // Prior scale of the weekly innovations (logit scale)
+
+}
+transformed data {
+  // Gauss-Legendre quadrature (5 points) over each rounding interval
+  vector[N] mid   = (lo + hi) / 2;
+  vector[N] log_w = log(hi - lo);
+  vector[5] gl_t = [-0.9061798459386640, -0.5384693101056831, 0, 0.5384693101056831, 0.9061798459386640]';
+  vector[5] gl_w = [0.2369268850561891, 0.4786286704993665, 0.5688888888888889, 0.4786286704993665, 0.2369268850561891]';
+  array[N] vector[5] q_x;      // quadrature nodes
+  array[N] vector[5] q_logw;   // log quadrature weights
+  for (i in 1:N) {
+    real half = (hi[i] - lo[i]) / 2;
+    q_x[i]    = mid[i] + half * gl_t;
+    q_logw[i] = log(half * gl_w);
+  }
 }
 parameters {
-  
-  // Splines
-  real alpha0;
-  array[num_basis] real alpha_raw;
-  real<lower=0> tau_alpha;
-  
+
+  // Random walk (non-centered)
+  real alpha_1;              // Level at the first weekly node
+  vector[W-1] z;             // Standardized weekly innovations
+  real<lower=0> sigma;       // Weekly volatility (logit scale)
+
   // Covariates
   array[P] real mu;
   array[F] real lambda;
@@ -54,102 +55,81 @@ parameters {
   vector[K] gamma;
   real<lower=0> tau_mu;
   real<lower=0> tau_lambda;
-  
-  // Rounding error
-  array[N_0] real<lower=-0.00005,upper=0.00005> epsilon0;
-  array[N_1] real<lower=-0.0005,upper=0.0005> epsilon1;
-  array[N_2] real<lower=-0.0025,upper=0.0025> epsilon2;
-  array[N_3] real<lower=-0.005,upper=0.005> epsilon3;
-  array[N_4] real<lower=0,upper=0.01> epsilon4;
-  array[N_5] real<lower=0,upper=0.015> epsilon5;
-  array[N_6] real<lower=0,upper=0.005> epsilon6;
-  
+
 }
 transformed parameters {
-  
-  array[num_basis] real alpha;
-  array[N] real<lower=0,upper=1> theta;
-  array[N] real<lower=-.015,upper=.015> epsilon;
-  array[N] real<lower=0,upper=1> vshare;
-  
-  // Spline coefficients, specified as a random walk
-  // to avoid overfit
-  alpha[1] = alpha_raw[1];
-  for (i in 2:num_basis)
-    alpha[i] = alpha[i-1] + alpha_raw[i] * tau_alpha;
-  
-  
-  for (i in 1:N) {
-    
-    // Theta
-    theta[i] = inv_logit(alpha0 * id_date[i] + to_row_vector(alpha) * S[,id_date[i]] + // Spline
-                                tau_mu * mu[id_poll[i]] + // Poll effect
-                                tau_lambda * lambda[id_house[i]] + // House effect
-                                U[i,1] * (beta[1] + nu[1] * (id_date[i] - 1)) + // Population definition
-                                U[i,2] * (beta[2] + nu[2] * (id_date[i] - 1)) +
-                                X[i] * gamma); // Scenario
-    
-    
-    // Rounding error
-    if (rounding_ind[i] == 0) {
-      epsilon[i] = epsilon0[r_0[i]];
-    } else if (rounding_ind[i] == 1) {
-      epsilon[i] = epsilon1[r_1[i]];
-    } else if (rounding_ind[i] == 2) {
-      epsilon[i] = epsilon2[r_2[i]];
-    } else if (rounding_ind[i] == 3) {
-      epsilon[i] = epsilon3[r_3[i]];
-    } else if (rounding_ind[i] == 4) {
-      epsilon[i] = epsilon4[r_4[i]];
-    } else if (rounding_ind[i] == 5) {
-      epsilon[i] = epsilon5[r_5[i]];
-    } else {
-      epsilon[i] = epsilon6[r_6[i]];
-    }
-    vshare[i] = vshare_raw[i] + epsilon[i];
-    
-    
-  }
-  
+
+  vector[W] alpha;
+  row_vector[D] trend;
+  vector<lower=0,upper=1>[N] theta;
+
+  // Latent voting intention: random walk over weekly nodes,
+  // linearly interpolated between nodes
+  alpha[1] = alpha_1;
+  for (w in 2:W)
+    alpha[w] = alpha[w-1] + sigma * z[w-1];
+  trend = alpha' * S;
+
+  for (i in 1:N)
+    theta[i] = inv_logit(trend[id_date[i]] + // Latent trend
+                         tau_mu * mu[id_poll[i]] + // Poll effect
+                         tau_lambda * lambda[id_house[i]] + // House effect
+                         U[i,1] * (beta[1] + nu[1] * (id_date[i] - 1)) + // Population definition
+                         U[i,2] * (beta[2] + nu[2] * (id_date[i] - 1)) +
+                         X[i] * gamma); // Scenario
+
 }
 model {
-  
-  
+
   // Priors
-  
-    // Splines
-    alpha0 ~ normal(0, 1);
-    alpha_raw ~ normal(0, 2);
-    tau_alpha ~ student_t(3, 0, 1);
-    
+
+    // Random walk
+    alpha_1 ~ normal(-2, 2);             // Logit scale: centred on ~12%
+    z ~ std_normal();
+    sigma ~ normal(0, sigma_scale);      // Half-normal
+
     // Poll effect
     mu ~ normal(0, 1);
     tau_mu ~ student_t(3, 0, 1);
-    
+
     // House effect
     lambda ~ normal(0, 1);
     tau_lambda ~ student_t(3, 0, 1);
-    
+
     // Population definition effects
     beta ~ normal(0, 1);
     nu ~ normal(0, 1);
-    
+
     // Scenario effects
     gamma ~ normal(0, 1);
-  
-  
-  // Likelihood
-  for (i in 1:N)
-    target += beta_proportion_lpdf(vshare[i] | theta[i], tot_eff[i]);
-                                       
+
+
+  // Likelihood: the published value is the rounded version of a latent share
+  // v ~ Beta(theta N, (1 - theta) N); its probability is that of the rounding
+  // interval [lo, hi] (rounding errors integrated out). The integral of the
+  // Beta density over the interval is computed by 5-point Gauss-Legendre
+  // quadrature (fine rounding, 0.1 point or less: midpoint rule)
+  for (i in 1:N) {
+    real a = theta[i] * tot_eff[i];
+    real b = (1 - theta[i]) * tot_eff[i];
+    if (lik_type[i] == 0) {
+      target += beta_lpdf(mid[i] | a, b) + log_w[i];
+    } else {
+      vector[5] lq;
+      for (k in 1:5)
+        lq[k] = beta_lpdf(q_x[i][k] | a, b) + q_logw[i][k];
+      target += log_sum_exp(lq);
+    }
+  }
+
 }
 generated quantities {
-  
+
   // Estimate each candidate's score in the reference scenario for every
-  // day between February 26 and the date of the most recent poll
+  // day between the candidate's first poll and the date of the most recent poll
   array[D] real<lower=0,upper=1> prob;
   real scen_ref = dot_product(x_ref, gamma);
   for (d in 1:D)
-      prob[d] = inv_logit(alpha0 * d + to_row_vector(alpha) * S[,d] + scen_ref);
-      
+      prob[d] = inv_logit(trend[d] + scen_ref);
+
 }

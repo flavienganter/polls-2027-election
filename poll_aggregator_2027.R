@@ -22,7 +22,6 @@ library(tidylog)
 library(cmdstanr)
 library(readxl)
 library(HDInterval)
-library(splines)
 library(zoo)
 
 ## Commands & Functions ----
@@ -78,21 +77,24 @@ library(zoo)
   candidate_ids <- c(
     c_arthd = 1, c_melch = 2, c_roussl = 3, c_tondl = 4, c_glcks = 5,
     c_philp = 6, c_rtll = 7, c_nda = 8, c_bardella = 9, c_mlp = 9,
-    c_zemmr = 10, c_attl = 11, c_lisnard = 12
+    c_zemmr = 10, c_attl = 11, c_lisnard = 12, c_villpn = 13, c_riner = 14
   )
-  n_candidates <- 12
+  n_candidates <- 14
 
-  # Scenario dummies (relative to the reference scenario: Le Pen,
+  # Scenario dummies (relative to the scenario in which all dummies are 0: Le Pen,
   # Philippe without Attal, Glucksmann, Roussel, Tondelier, Retailleau,
-  # Zemmour, no Ruffin / Lisnard / Villepin)
+  # Zemmour, no Ruffin / Lisnard / Villepin / Riner)
   scen_dummies <- c("d_attal_only", "d_attal_plus", "d_hollande", "d_faure", "d_ruffin",
-                   "d_no_tondl", "d_no_roussl", "d_lisnard", "d_villepin", "d_mlp")
+                   "d_no_tondl", "d_no_roussl", "d_lisnard", "d_villepin", "d_riner", "d_mlp")
 
-  # Value of each dummy in the reference scenario, by candidate
+  # Value of each dummy in the reference scenario, by candidate: Le Pen,
+  # Villepin and Riner (declared candidates) running for all candidates
   # (Attal: Attal instead of Philippe; Lisnard: Lisnard running)
   ref_scenario <- function(cand) {
     ref <- setNames(rep(0, length(scen_dummies)), scen_dummies)
-    ref["d_mlp"] <- 1
+    ref["d_mlp"]      <- 1
+    ref["d_villepin"] <- 1
+    ref["d_riner"]    <- 1
     if (cand == 11) ref["d_attal_only"] <- 1
     if (cand == 12) ref["d_lisnard"] <- 1
     ref
@@ -114,7 +116,7 @@ data_wide <- read_excel("polls_data_2027.xlsx") %>%
     !is.na(c_philp) | !is.na(c_attl),                                    # Philippe and/or Attal
     !is.na(c_rtll),                                                      # Retailleau running
     !is.na(c_zemmr), is.na(c_knafo),                                     # Zemmour (not Knafo)
-    is.na(c_lagarde), is.na(c_riner), is.na(c_asselineau)                # Rarely tested candidates
+    is.na(c_lagarde), is.na(c_asselineau)                                # Rarely tested candidates
   ) %>%
 
   # Scenario dummies
@@ -129,6 +131,7 @@ data_wide <- read_excel("polls_data_2027.xlsx") %>%
     d_no_roussl  = 1 * is.na(c_roussl),
     d_lisnard    = 1 * !is.na(c_lisnard),
     d_villepin   = 1 * !is.na(c_villpn),
+    d_riner      = 1 * !is.na(c_riner),
     d_mlp        = 1 * !is.na(c_mlp)
   )
 
@@ -201,26 +204,36 @@ saveRDS(data, file = "polls_data_2027.rds")
 
 # MODEL -------------------------------------------------------------------------------------------------
 
-for (i in 1:n_candidates) {
+# Compile model (once)
+model_code <- cmdstan_model("model_bycand.stan")
+
+# Candidates are estimated in parallel, n_workers at a time (4 chains each); the
+# Stan output of each candidate is written to model_output/logs/
+n_workers <- max(1, floor(parallel::detectCores() / 4))
+dir.create("model_output/logs", showWarnings = FALSE)
+
+estimate_candidate <- function(i) {
 
 # Keep data for one candidate
 data_i <- data %>%
   filter(id_candidate == i) %>%
   arrange(id_scen) %>%
   group_by(id_poll) %>% mutate(id_poll = cur_group_id()) %>% ungroup() %>% 
-  group_by(id_house) %>% mutate(id_house = cur_group_id()) %>% ungroup() %>% 
-  group_by(rounding_ind) %>%
-  mutate(rr = 1:n(),
-         r_0 = ifelse(rounding_ind == 0, rr, 0),
-         r_1 = ifelse(rounding_ind == 1, rr, 0),
-         r_2 = ifelse(rounding_ind == 2, rr, 0),
-         r_3 = ifelse(rounding_ind == 3, rr, 0),
-         r_4 = ifelse(rounding_ind == 4, rr, 0),
-         r_5 = ifelse(rounding_ind == 5, rr, 0),
-         r_6 = ifelse(rounding_ind == 6, rr, 0)) %>%
-  ungroup()
+  group_by(id_house) %>% mutate(id_house = cur_group_id()) %>% ungroup()
 
-# Restrict the spline to the candidate's observation period: day 1 is the
+# Rounding intervals: the published value is the rounded version of a latent
+# share, whose probability is integrated over [lo, hi] in the likelihood
+#   lik_type 0: fine rounding (0.01 or 0.1 point), density at the midpoint x width
+#   lik_type 1: 0.5 or 1 point rounding, quadrature over the interval
+#   lik_type 2: truncated values ("< 1 %", "-"), interval starting at 0
+half_w  <- c(0.00005, 0.0005, 0.0025, 0.005)[pmin(data_i$rounding_ind, 3) + 1]
+trunc_u <- c(`4` = 0.01, `5` = 0.015, `6` = 0.005)
+is_tr   <- data_i$rounding_ind >= 4
+lo_i    <- ifelse(is_tr, 0, pmax(0, data_i$vshare_raw - half_w))
+hi_i    <- ifelse(is_tr, trunc_u[as.character(data_i$rounding_ind)], data_i$vshare_raw + half_w)
+lik_i   <- ifelse(is_tr | lo_i <= 0, 2L, ifelse(data_i$rounding_ind <= 1, 0L, 1L))
+
+# Restrict the random walk to the candidate's observation period: day 1 is the
 # first fieldwork day of the first poll testing the candidate, and the last day
 # is the end of the most recent poll (all candidates). This changes nothing for
 # candidates tested since February 26 (date_offset = 0)
@@ -244,37 +257,24 @@ X_raw     <- X_raw[, keep, drop = FALSE]
 X_means   <- colMeans(X_raw)
 X_scen    <- sweep(X_raw, 2, X_means)
 x_ref     <- x_ref_raw[colnames(X_raw)] - X_means
-cat("Candidate", i, "- scenario dummies:", paste(colnames(X_scen), collapse = ", "), "\n")
+dummies_i <- paste(colnames(X_scen), collapse = ", ")
 
-# Define splines
-num_knots     <- ifelse(D_i < .75 * max(data$id_date_end), 3, 4) # Smoother spline for short observation periods
-spline_degree <- 3
-num_basis     <- num_knots + spline_degree - 1
-B             <- t(bs(1:D_i, df = num_basis, degree = spline_degree, intercept = TRUE))
+# Random walk: one node every week (day 1, 8, 15, ...), the last node falling
+# on or after the most recent day; daily values are linearly interpolated
+# between two nodes
+W_i   <- ceiling((D_i - 1) / 7) + 1
+nodes <- 1 + 7 * (0:(W_i - 1))
+S_i   <- sapply(1:D_i, function(d) pmax(0, 1 - abs(d - nodes) / 7))
 
 # Gather data to feed the model
-data_spline_model <- list(
+data_model <- list(
   N               = nrow(data_i),
   id_cand         = i,
   tot_eff         = data_i$tot_eff,
-  vshare_raw      = data_i$vshare_raw,
-  rounding_ind    = data_i$rounding_ind,
-  r_0             = data_i$r_0,
-  N_0             = max(data_i$r_0),
-  r_1             = data_i$r_1,
-  N_1             = max(data_i$r_1),
-  r_2             = data_i$r_2,
-  N_2             = max(data_i$r_2),
-  r_3             = data_i$r_3,
-  N_3             = max(data_i$r_3),
-  r_4             = data_i$r_4,
-  N_4             = max(data_i$r_4),
-  r_5             = data_i$r_5,
-  N_5             = max(data_i$r_5),
-  r_6             = data_i$r_6,
-  N_6             = max(data_i$r_6),
+  lo              = unname(lo_i),
+  hi              = unname(hi_i),
+  lik_type        = as.integer(lik_i),
   id_date         = data_i$id_date,
-  id_date_end     = data_i$id_date_end,
   id_poll         = data_i$id_poll,
   P               = length(unique(data_i$id_poll)),
   id_house        = data_i$id_house,
@@ -283,20 +283,40 @@ data_spline_model <- list(
   K               = ncol(X_scen),
   X               = X_scen,
   x_ref           = as.vector(x_ref),
-  num_knots       = num_knots,
-  knots           = unname(quantile(1:D_i, probs = seq(from = 0, to = 1, length.out = num_knots))),
-  spline_degree   = spline_degree,
-  num_basis       = num_basis,
-  D               = ncol(B),
-  S               = as.matrix(B)
+  W               = W_i,
+  D               = D_i,
+  S               = matrix(S_i, nrow = W_i),
+  sigma_scale     = 0.1 # Half-normal prior on the weekly innovations (logit scale)
 )
-  
-# Compile model
-model_code <- cmdstan_model("model_bycand.stan")
 
-# Estimate model
-estimated_spline_model <- model_code$sample(
-  data            = data_spline_model,
+# Initial values: the candidate's average level, a flat trajectory and a small
+# volatility (Stan's default initialization can leave chains stuck in
+# implausible regions)
+init_level <- qlogis(min(max(mean(data_i$vshare_raw), 0.005), 0.6))
+init_fun <- function() list(
+  alpha_1    = init_level + rnorm(1, 0, 0.1),
+  z          = rnorm(W_i - 1, 0, 0.1),
+  sigma      = runif(1, 0.02, 0.08),
+  mu         = rnorm(data_model$P, 0, 0.1),
+  lambda     = rnorm(data_model$F, 0, 0.1),
+  tau_mu     = runif(1, 0.05, 0.2),
+  tau_lambda = runif(1, 0.05, 0.2),
+  beta       = rnorm(2, 0, 0.1),
+  nu         = rnorm(2, 0, 0.01),
+  gamma      = rnorm(data_model$K, 0, 0.1)
+)
+
+# Estimate model (Stan output to the candidate's log file)
+set.seed(94837 + i)
+log_file <- paste0("model_output/logs/candidate_", i, ".log")
+cat("Candidate", i, "- started", format(Sys.time(), "%H:%M"), "- scenario dummies:", dummies_i, "\n")
+sink(log_file); on.exit(sink(), add = TRUE)
+out_dir <- file.path(tempdir(), paste0("candidate_", i))
+dir.create(out_dir, showWarnings = FALSE)
+estimated_model <- model_code$sample(
+  output_dir      = out_dir,
+  data            = data_model,
+  init            = init_fun,
   seed            = 94837,
   chains          = 4,
   parallel_chains = 4,
@@ -309,10 +329,28 @@ estimated_spline_model <- model_code$sample(
 )
 
 # Get posterior draws
-spline_draws <- estimated_spline_model$draws(variables = "prob", format = "draws_df")
-saveRDS(spline_draws, file = paste0("model_output/model_aggregator_", i, ".rds"))
+model_draws <- estimated_model$draws(variables = "prob", format = "draws_df")
+saveRDS(model_draws, file = paste0("model_output/model_aggregator_", i, ".rds"))
+
+# Summary of sampler diagnostics
+diag_i <- estimated_model$diagnostic_summary(quiet = TRUE)
+sink()
+on.exit()
+cat("Candidate", i, "- done", format(Sys.time(), "%H:%M"),
+    "- divergences:", sum(diag_i$num_divergent),
+    "- max treedepth hits:", sum(diag_i$num_max_treedepth),
+    "- min E-BFMI:", round(min(diag_i$ebfmi), 2), "\n")
+invisible(i)
 
 }
+
+# Estimate all candidates (the slowest first, to balance the load)
+est_order <- order(table(factor(data$id_candidate, levels = 1:n_candidates)), decreasing = TRUE)
+res <- parallel::mclapply(est_order, function(i) try(estimate_candidate(i)),
+                          mc.cores = n_workers, mc.preschedule = FALSE)
+failed <- est_order[sapply(res, inherits, "try-error")]
+if (length(failed) > 0) stop("Estimation failed for candidate(s): ", paste(failed, collapse = ", "),
+                             "\n", paste(unlist(res[sapply(res, inherits, "try-error")]), collapse = "\n"))
 
 
 
@@ -360,12 +398,14 @@ candidate_names <- c(
   "1" = "Nathalie Arthaud", "2" = "Jean-Luc Mélenchon", "3" = "Fabien Roussel",
   "4" = "Marine Tondelier", "5" = "Raphaël Glucksmann", "6" = "Édouard Philippe",
   "7" = "Bruno Retailleau", "8" = "Nicolas Dupont-Aignan", "9" = "Marine Le Pen",
-  "10" = "Éric Zemmour", "11" = "Gabriel Attal", "12" = "David Lisnard"
+  "10" = "Éric Zemmour", "11" = "Gabriel Attal", "12" = "David Lisnard",
+  "13" = "Dominique de Villepin", "14" = "Teddy Riner"
 )
 candidate_labels <- c(
   "1" = "Arthaud", "2" = "Mélenchon", "3" = "Roussel", "4" = "Tondelier",
   "5" = "Glucksmann", "6" = "Philippe", "7" = "Retailleau", "8" = "Dupont-Aignan",
-  "9" = "Le Pen", "10" = "Zemmour", "11" = "Attal", "12" = "Lisnard"
+  "9" = "Le Pen", "10" = "Zemmour", "11" = "Attal", "12" = "Lisnard",
+  "13" = "Villepin", "14" = "Riner"
 )
 
 # First date at which each candidate was tested (day 1 of the candidate's spline)
@@ -434,7 +474,9 @@ party_colors <- c(
   "Bruno Retailleau"      = "#1F4E8C",
   "Nicolas Dupont-Aignan" = "#5C5C5C",
   "Marine Le Pen"         = "#1B2A4A",
-  "Éric Zemmour"          = "#7A5230"
+  "Éric Zemmour"          = "#7A5230",
+  "Dominique de Villepin" = "#7B5EA7",
+  "Teddy Riner"           = "#2A9D9A"
 )
 
 # Mix a colour with white (p = share of the original colour)
@@ -463,7 +505,8 @@ base_col <- "#3A3A3A"
 source_text <- paste0(
   "Source : enquêtes Cluster17, Elabe, Harris Interactive, Ifop, Ipsos-BVA, Odoxa, OpinionWay, Verian et YouGov ",
   "réalisées depuis février 2026 (rapports d'enquête publiés sur le site de la Commission des sondages), agrégées ",
-  "à l'aide d'un modèle bayésien tenant compte des principales caractéristiques des enquêtes. Gabriel Attal : ",
+  "à l'aide d'un modèle bayésien tenant compte des principales caractéristiques des enquêtes. Estimations pour ",
+  "un scénario où Dominique de Villepin et Teddy Riner sont candidats. Gabriel Attal : ",
   "scénario où il est candidat à la place d'Édouard Philippe ; David Lisnard : scénario où il est candidat en plus ",
   "d'Édouard Philippe et de Bruno Retailleau. Dernière mise à jour : ", update_date, "."
 )
@@ -534,7 +577,7 @@ save_graph <- function(p, name, width, height) {
 
 # Plot sizes (inches)
 evo_size  <- c(7.5, 5)
-inst_size <- c(7.5, 5.6)
+inst_size <- c(7.5, 6.3)
 
 
 
