@@ -212,6 +212,11 @@ model_code <- cmdstan_model("model_bycand.stan")
 n_workers <- max(1, floor(parallel::detectCores() / 4))
 dir.create("model_output/logs", showWarnings = FALSE)
 
+# Warm start from the previous estimation of each candidate (shorter warmup);
+# set to FALSE to re-estimate every candidate from scratch
+warm_start <- TRUE
+dir.create("model_output/warmstart", showWarnings = FALSE)
+
 estimate_candidate <- function(i) {
 
 # Keep data for one candidate
@@ -289,48 +294,127 @@ data_model <- list(
   sigma_scale     = 0.1 # Half-normal prior on the weekly innovations (logit scale)
 )
 
-# Initial values: the candidate's average level, a flat trajectory and a small
-# volatility (Stan's default initialization can leave chains stuck in
-# implausible regions)
-init_level <- qlogis(min(max(mean(data_i$vshare_raw), 0.005), 0.6))
-init_fun <- function() list(
-  alpha_1    = init_level + rnorm(1, 0, 0.1),
-  z          = rnorm(W_i - 1, 0, 0.1),
-  sigma      = runif(1, 0.02, 0.08),
-  mu         = rnorm(data_model$P, 0, 0.1),
-  lambda     = rnorm(data_model$F, 0, 0.1),
-  tau_mu     = runif(1, 0.05, 0.2),
-  tau_lambda = runif(1, 0.05, 0.2),
-  beta       = rnorm(2, 0, 0.1),
-  nu         = rnorm(2, 0, 0.01),
-  gamma      = rnorm(data_model$K, 0, 0.1)
-)
+# Keys identifying polls, houses and scenario dummies across updates (the
+# within-candidate indices change when polls are added)
+poll_keys  <- data_i %>%
+  distinct(id_poll, house, poll_type, year, month_start, day_start, month_end, day_end) %>%
+  arrange(id_poll) %>%
+  transmute(key = paste(house, poll_type, year, month_start, day_start, month_end, day_end)) %>%
+  pull(key)
+house_keys <- data_i %>% distinct(id_house, house) %>% arrange(id_house) %>% pull(house)
+gamma_keys <- colnames(X_scen)
+remap <- function(old_vals, old_keys, new_keys, fill) {
+  v <- unname(old_vals)[match(new_keys, old_keys)]
+  v[is.na(v)] <- fill
+  v
+}
+extend <- function(old_vals, n, fill) c(old_vals, rep(fill, n - length(old_vals)))[1:n]
+
+# Warm start: if the previous estimation of this candidate is available (same
+# first day), its last draws, adapted step size and inverse metric are used to
+# start the chains, so that a short warmup suffices; new weeks, polls, houses or
+# scenario dummies start at 0 (inverse metric: median of their block).
+# Otherwise (first estimation, warm_start = FALSE), cold start: the candidate's
+# average level, a flat trajectory and a small volatility (Stan's default
+# initialization can leave chains stuck in implausible regions)
+warm_file <- paste0("model_output/warmstart/candidate_", i, ".rds")
+warm <- if (warm_start && file.exists(warm_file)) readRDS(warm_file) else NULL
+if (!is.null(warm) && (warm$date_offset != date_offset || warm$W > W_i)) warm <- NULL
+if (!is.null(warm)) {
+  med <- function(x, default = 1) if (length(x) > 0) median(x) else default
+  im  <- warm$inv_metric
+  inv_metric_i <- c(
+    im$alpha_1,
+    extend(im$z, W_i - 1, med(im$z)),
+    im$sigma,
+    remap(im$mu, warm$poll_keys, poll_keys, med(im$mu)),
+    remap(im$lambda, warm$house_keys, house_keys, med(im$lambda)),
+    im$beta, im$nu,
+    remap(im$gamma, warm$gamma_keys, gamma_keys, med(im$gamma)),
+    im$tau_mu, im$tau_lambda
+  )
+  init_i <- lapply(warm$last_draws, function(ld) list(
+    alpha_1    = ld$alpha_1,
+    z          = extend(ld$z, W_i - 1, 0),
+    sigma      = ld$sigma,
+    mu         = remap(ld$mu, warm$poll_keys, poll_keys, 0),
+    lambda     = remap(ld$lambda, warm$house_keys, house_keys, 0),
+    tau_mu     = ld$tau_mu,
+    tau_lambda = ld$tau_lambda,
+    beta       = ld$beta,
+    nu         = ld$nu,
+    gamma      = remap(ld$gamma, warm$gamma_keys, gamma_keys, 0)
+  ))
+} else {
+  init_level <- qlogis(min(max(mean(data_i$vshare_raw), 0.005), 0.6))
+  init_i <- function() list(
+    alpha_1    = init_level + rnorm(1, 0, 0.1),
+    z          = rnorm(W_i - 1, 0, 0.1),
+    sigma      = runif(1, 0.02, 0.08),
+    mu         = rnorm(data_model$P, 0, 0.1),
+    lambda     = rnorm(data_model$F, 0, 0.1),
+    tau_mu     = runif(1, 0.05, 0.2),
+    tau_lambda = runif(1, 0.05, 0.2),
+    beta       = rnorm(2, 0, 0.1),
+    nu         = rnorm(2, 0, 0.01),
+    gamma      = rnorm(data_model$K, 0, 0.1)
+  )
+}
 
 # Estimate model (Stan output to the candidate's log file)
 set.seed(94837 + i)
 log_file <- paste0("model_output/logs/candidate_", i, ".log")
-cat("Candidate", i, "- started", format(Sys.time(), "%H:%M"), "- scenario dummies:", dummies_i, "\n")
+cat("Candidate", i, "- started", format(Sys.time(), "%H:%M"),
+    ifelse(is.null(warm), "(cold start)", "(warm start)"),
+    "- scenario dummies:", dummies_i, "\n")
 sink(log_file); on.exit(sink(), add = TRUE)
 out_dir <- file.path(tempdir(), paste0("candidate_", i))
 dir.create(out_dir, showWarnings = FALSE)
 estimated_model <- model_code$sample(
   output_dir      = out_dir,
   data            = data_model,
-  init            = init_fun,
+  init            = init_i,
   seed            = 94837,
   chains          = 4,
   parallel_chains = 4,
-  iter_warmup     = 2000,
-  iter_sampling   = 2000,
+  iter_warmup     = if (is.null(warm)) 1000 else 300,
+  iter_sampling   = 1000,
+  step_size       = if (is.null(warm)) NULL else warm$step_size,
+  inv_metric      = if (is.null(warm)) NULL else inv_metric_i,
   adapt_delta     = .99,
   max_treedepth   = 15,
-  refresh         = 1000,
+  refresh         = 500,
   save_warmup     = FALSE
 )
 
 # Get posterior draws
 model_draws <- estimated_model$draws(variables = "prob", format = "draws_df")
 saveRDS(model_draws, file = paste0("model_output/model_aggregator_", i, ".rds"))
+
+# Save the state needed for a warm start at the next update: last draw of each
+# chain, adapted step size and inverse metric (averaged over chains), split by
+# parameter block (in the order of the parameters block of the Stan model)
+sizes  <- c(alpha_1 = 1, z = W_i - 1, sigma = 1, mu = data_model$P, lambda = data_model$F,
+            beta = 2, nu = 2, gamma = data_model$K, tau_mu = 1, tau_lambda = 1)
+blocks <- rep(names(sizes), sizes)
+im_avg <- Reduce(`+`, estimated_model$inv_metric(matrix = FALSE)) / 4
+stopifnot(length(im_avg) == sum(sizes))
+pars    <- names(sizes)[sizes > 0]
+dd      <- estimated_model$draws(variables = pars, format = "draws_df")
+last    <- sapply(sort(unique(dd$.chain)), function(ch) max(which(dd$.chain == ch)))
+dm      <- posterior::as_draws_matrix(dd)
+last_draws <- lapply(last, function(r) {
+  v <- setNames(as.numeric(dm[r, ]), colnames(dm))
+  setNames(lapply(names(sizes), function(p)
+    unname(as.numeric(v[grepl(paste0("^", p, "(\\[|$)"), names(v))]))), names(sizes))
+})
+saveRDS(list(
+  date_offset = date_offset, W = W_i,
+  poll_keys = poll_keys, house_keys = house_keys, gamma_keys = gamma_keys,
+  step_size   = mean(estimated_model$metadata()$step_size_adaptation),
+  inv_metric  = split(unname(im_avg), factor(blocks, levels = names(sizes))),
+  last_draws  = last_draws
+), file = warm_file)
 
 # Summary of sampler diagnostics
 diag_i <- estimated_model$diagnostic_summary(quiet = TRUE)

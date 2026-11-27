@@ -1,6 +1,6 @@
 # A Poll Aggregator for the 2027 French Presidential Election
 
-Estimates of the voting intentions for the first round of the 2027 French Presidential Election (medians of the posterior distributions, and 95%, 90%, 80%, and 50% high density credible intervals) on November 19, 2026 (reference scenario: Marine Le Pen as the RN candidate, Édouard Philippe as the only centre-right candidate, Dominique de Villepin and Teddy Riner running; see below for Gabriel Attal and David Lisnard):
+Estimates of the voting intentions for the first round of the 2027 French Presidential Election (medians of the posterior distributions, and 95%, 90%, 80%, and 50% high density credible intervals) on November 26, 2026 (reference scenario: Marine Le Pen as the RN candidate, Édouard Philippe as the only centre-right candidate, Dominique de Villepin and Teddy Riner running; see below for Gabriel Attal and David Lisnard):
 
 ![](https://github.com/flavienganter/polls-2027-election/blob/main/polls_france27_latest.png?raw=true)
 
