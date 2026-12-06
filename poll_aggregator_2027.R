@@ -88,15 +88,15 @@ library(zoo)
                    "d_no_tondl", "d_no_roussl", "d_lisnard", "d_villepin", "d_riner", "d_mlp")
 
   # Value of each dummy in the reference scenario, by candidate: Le Pen,
-  # Villepin and Riner (declared candidates) running for all candidates
-  # (Attal: Attal instead of Philippe; Lisnard: Lisnard running)
+  # Lisnard, Villepin and Riner running for all candidates
+  # (Attal: Attal instead of Philippe)
   ref_scenario <- function(cand) {
     ref <- setNames(rep(0, length(scen_dummies)), scen_dummies)
     ref["d_mlp"]      <- 1
+    ref["d_lisnard"]  <- 1
     ref["d_villepin"] <- 1
     ref["d_riner"]    <- 1
     if (cand == 11) ref["d_attal_only"] <- 1
-    if (cand == 12) ref["d_lisnard"] <- 1
     ref
   }
 
@@ -590,9 +590,9 @@ source_text <- paste0(
   "Source : enquêtes Cluster17, Elabe, Harris Interactive, Ifop, Ipsos-BVA, Odoxa, OpinionWay, Verian et YouGov ",
   "réalisées depuis février 2026 (rapports d'enquête publiés sur le site de la Commission des sondages), agrégées ",
   "à l'aide d'un modèle bayésien tenant compte des principales caractéristiques des enquêtes. Estimations pour ",
-  "un scénario où Dominique de Villepin et Teddy Riner sont candidats. Gabriel Attal : ",
-  "scénario où il est candidat à la place d'Édouard Philippe ; David Lisnard : scénario où il est candidat en plus ",
-  "d'Édouard Philippe et de Bruno Retailleau. Dernière mise à jour : ", update_date, "."
+  "un scénario où Édouard Philippe, Bruno Retailleau, David Lisnard, Dominique de Villepin et Teddy Riner sont ",
+  "candidats. Gabriel Attal : scénario où il est candidat à la place d'Édouard Philippe. ",
+  "Dernière mise à jour : ", update_date, "."
 )
 
 # Latest estimates, highest first

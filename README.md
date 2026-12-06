@@ -1,6 +1,6 @@
 # A Poll Aggregator for the 2027 French Presidential Election
 
-Estimates of the voting intentions for the first round of the 2027 French Presidential Election (medians of the posterior distributions, and 95%, 90%, 80%, and 50% high density credible intervals) on November 30, 2026 (reference scenario: Marine Le Pen as the RN candidate, Édouard Philippe as the only centre-right candidate, Dominique de Villepin and Teddy Riner running; see below for Gabriel Attal and David Lisnard):
+Estimates of the voting intentions for the first round of the 2027 French Presidential Election (medians of the posterior distributions, and 95%, 90%, 80%, and 50% high density credible intervals) on December 3, 2026 (reference scenario: Marine Le Pen as the RN candidate, Édouard Philippe, Bruno Retailleau, David Lisnard, Dominique de Villepin and Teddy Riner running; see below for Gabriel Attal):
 
 ![](https://github.com/flavienganter/polls-2027-election/blob/main/polls_france27_latest.png?raw=true)
 
@@ -56,7 +56,7 @@ Polls test several scenarios that differ in the set of candidates. $H_i$ is a ve
 - Teddy Riner running;
 - Marine Le Pen (rather than Jordan Bardella) as the RN candidate.
 
-Dummies that do not vary across the scenarios in which candidate $c$ is tested are dropped from candidate $c$'s model. The estimates are reported for a reference scenario: Marine Le Pen as the RN candidate, Édouard Philippe as the only centre-right candidate, Raphaël Glucksmann, Fabien Roussel and Marine Tondelier running, Dominique de Villepin and Teddy Riner (declared candidates) running, and François Ruffin not running. Gabriel Attal's estimates correspond to the scenario in which he runs instead of Édouard Philippe, and David Lisnard's to the scenario in which he runs alongside Édouard Philippe and Bruno Retailleau. Jordan Bardella and Marine Le Pen are modeled as a single RN candidate.
+Dummies that do not vary across the scenarios in which candidate $c$ is tested are dropped from candidate $c$'s model. The estimates are reported for a reference scenario: Marine Le Pen as the RN candidate, Édouard Philippe, Bruno Retailleau and David Lisnard running (but not Gabriel Attal), Raphaël Glucksmann, Fabien Roussel and Marine Tondelier running, Dominique de Villepin and Teddy Riner (declared candidates) running, and François Ruffin not running. Gabriel Attal's estimates correspond to the scenario in which he runs instead of Édouard Philippe. Jordan Bardella and Marine Le Pen are modeled as a single RN candidate.
 
 Scenarios that include rarely tested candidates (Gérald Darmanin, Sébastien Lecornu, Bruno Le Maire, Ségolène Royal, Jérôme Guedj, Emmanuel Maurel, Sarah Knafo, Christine Lagarde, François Asselineau), that include neither Édouard Philippe nor Gabriel Attal, that do not include Bruno Retailleau or Éric Zemmour, or that do not include exactly one of Glucksmann, Hollande and Faure are excluded. Scenarios without Nicolas Dupont-Aignan are kept.
 
