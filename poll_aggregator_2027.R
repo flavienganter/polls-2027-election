@@ -85,7 +85,7 @@ library(zoo)
   # Philippe without Attal, Glucksmann, Roussel, Tondelier, Retailleau,
   # Zemmour, no Ruffin / Lisnard / Villepin / Riner)
   scen_dummies <- c("d_attal_only", "d_attal_plus", "d_hollande", "d_faure", "d_ruffin",
-                   "d_no_tondl", "d_no_roussl", "d_lisnard", "d_villepin", "d_riner", "d_mlp")
+                   "d_no_tondl", "d_no_roussl", "d_no_rtll", "d_lisnard", "d_villepin", "d_riner", "d_mlp")
 
   # Value of each dummy in the reference scenario, by candidate: Le Pen,
   # Lisnard, Villepin and Riner running for all candidates
@@ -114,7 +114,6 @@ data_wide <- read_excel("polls_data_2027.xlsx") %>%
     is.na(c_royal), is.na(c_guedj), is.na(c_maurel),                     # Other PS candidates
     (!is.na(c_glcks)) + (!is.na(c_hlld)) + (!is.na(c_faure)) == 1,      # Exactly one PS candidate
     !is.na(c_philp) | !is.na(c_attl),                                    # Philippe and/or Attal
-    !is.na(c_rtll),                                                      # Retailleau running
     !is.na(c_zemmr), is.na(c_knafo),                                     # Zemmour (not Knafo)
     is.na(c_lagarde), is.na(c_asselineau)                                # Rarely tested candidates
   ) %>%
@@ -129,6 +128,7 @@ data_wide <- read_excel("polls_data_2027.xlsx") %>%
     d_ruffin     = 1 * !is.na(c_ruffin),
     d_no_tondl   = 1 * is.na(c_tondl),
     d_no_roussl  = 1 * is.na(c_roussl),
+    d_no_rtll    = 1 * is.na(c_rtll),
     d_lisnard    = 1 * !is.na(c_lisnard),
     d_villepin   = 1 * !is.na(c_villpn),
     d_riner      = 1 * !is.na(c_riner),
@@ -264,6 +264,17 @@ X_scen    <- sweep(X_raw, 2, X_means)
 x_ref     <- x_ref_raw[colnames(X_raw)] - X_means
 dummies_i <- paste(colnames(X_scen), collapse = ", ")
 
+# Time-varying scenario effects (Lisnard, Attal): the effect of these dummies
+# changes linearly over time, gamma being the effect on the most recent day and
+# delta its change per 30 days. Before the first poll in which the dummy equals 1
+# for this candidate, the effect is held at its value on that day
+time_dummies <- intersect(c("d_lisnard", "d_attal_only", "d_attal_plus"), colnames(X_scen))
+s_day <- function(d, k) pmax(d - D_i, min(data_i$id_date[X_raw[, k] == 1]) - D_i) / 30
+XT_i  <- sapply(time_dummies, function(k) X_scen[, k] * s_day(data_i$id_date, k))
+XT_ref <- sapply(time_dummies, function(k) x_ref[k] * s_day(1:D_i, k))
+XT_i   <- matrix(XT_i, nrow = nrow(X_scen))
+XT_ref <- matrix(XT_ref, nrow = D_i)
+
 # Random walk: one node every week (day 1, 8, 15, ...), the last node falling
 # on or after the most recent day; daily values are linearly interpolated
 # between two nodes
@@ -288,6 +299,9 @@ data_model <- list(
   K               = ncol(X_scen),
   X               = X_scen,
   x_ref           = as.vector(x_ref),
+  K_t             = length(time_dummies),
+  XT              = XT_i,
+  XT_ref          = XT_ref,
   W               = W_i,
   D               = D_i,
   S               = matrix(S_i, nrow = W_i),
@@ -303,8 +317,9 @@ poll_keys  <- data_i %>%
   pull(key)
 house_keys <- data_i %>% distinct(id_house, house) %>% arrange(id_house) %>% pull(house)
 gamma_keys <- colnames(X_scen)
+delta_keys <- time_dummies
 remap <- function(old_vals, old_keys, new_keys, fill) {
-  v <- unname(old_vals)[match(new_keys, old_keys)]
+  v <- if (is.null(old_vals)) rep(NA_real_, length(new_keys)) else unname(old_vals)[match(new_keys, old_keys)]
   v[is.na(v)] <- fill
   v
 }
@@ -331,6 +346,7 @@ if (!is.null(warm)) {
     remap(im$lambda, warm$house_keys, house_keys, med(im$lambda)),
     im$beta, im$nu,
     remap(im$gamma, warm$gamma_keys, gamma_keys, med(im$gamma)),
+    remap(im$delta, warm$delta_keys, delta_keys, med(im$gamma)),
     im$tau_mu, im$tau_lambda
   )
   init_i <- lapply(warm$last_draws, function(ld) list(
@@ -343,7 +359,8 @@ if (!is.null(warm)) {
     tau_lambda = ld$tau_lambda,
     beta       = ld$beta,
     nu         = ld$nu,
-    gamma      = remap(ld$gamma, warm$gamma_keys, gamma_keys, 0)
+    gamma      = remap(ld$gamma, warm$gamma_keys, gamma_keys, 0),
+    delta      = remap(ld$delta, warm$delta_keys, delta_keys, 0)
   ))
 } else {
   init_level <- qlogis(min(max(mean(data_i$vshare_raw), 0.005), 0.6))
@@ -357,7 +374,8 @@ if (!is.null(warm)) {
     tau_lambda = runif(1, 0.05, 0.2),
     beta       = rnorm(2, 0, 0.1),
     nu         = rnorm(2, 0, 0.01),
-    gamma      = rnorm(data_model$K, 0, 0.1)
+    gamma      = rnorm(data_model$K, 0, 0.1),
+    delta      = rnorm(data_model$K_t, 0, 0.01)
   )
 }
 
@@ -395,7 +413,7 @@ saveRDS(model_draws, file = paste0("model_output/model_aggregator_", i, ".rds"))
 # chain, adapted step size and inverse metric (averaged over chains), split by
 # parameter block (in the order of the parameters block of the Stan model)
 sizes  <- c(alpha_1 = 1, z = W_i - 1, sigma = 1, mu = data_model$P, lambda = data_model$F,
-            beta = 2, nu = 2, gamma = data_model$K, tau_mu = 1, tau_lambda = 1)
+            beta = 2, nu = 2, gamma = data_model$K, delta = data_model$K_t, tau_mu = 1, tau_lambda = 1)
 blocks <- rep(names(sizes), sizes)
 im_avg <- Reduce(`+`, estimated_model$inv_metric(matrix = FALSE)) / 4
 stopifnot(length(im_avg) == sum(sizes))
@@ -410,7 +428,7 @@ last_draws <- lapply(last, function(r) {
 })
 saveRDS(list(
   date_offset = date_offset, W = W_i,
-  poll_keys = poll_keys, house_keys = house_keys, gamma_keys = gamma_keys,
+  poll_keys = poll_keys, house_keys = house_keys, gamma_keys = gamma_keys, delta_keys = delta_keys,
   step_size   = mean(estimated_model$metadata()$step_size_adaptation),
   inv_metric  = split(unname(im_avg), factor(blocks, levels = names(sizes))),
   last_draws  = last_draws

@@ -51,14 +51,17 @@ Polls test several scenarios that differ in the set of candidates. $H_i$ is a ve
 - François Hollande or Olivier Faure running instead of Raphaël Glucksmann;
 - François Ruffin running;
 - Marine Tondelier or Fabien Roussel not running;
+- Bruno Retailleau not running;
 - David Lisnard running;
 - Dominique de Villepin running;
 - Teddy Riner running;
 - Marine Le Pen (rather than Jordan Bardella) as the RN candidate.
 
+The effects of David Lisnard's candidacy and of Gabriel Attal's candidacy (instead of or in addition to Édouard Philippe) vary linearly over time, since these candidates' support changed a lot during the period: for these dummies, $\gamma_c$ is the effect on the date of the most recent poll, and the effect changes by $\delta_c$ every 30 days, with a prior $\delta_c\ \sim\ \mathcal{N}(0, 0.5)$. Before the first poll in which the dummy equals 1, the effect is held at its value on that date. The other scenario effects are constant.
+
 Dummies that do not vary across the scenarios in which candidate $c$ is tested are dropped from candidate $c$'s model. The estimates are reported for a reference scenario: Marine Le Pen as the RN candidate, Édouard Philippe, Bruno Retailleau and David Lisnard running (but not Gabriel Attal), Raphaël Glucksmann, Fabien Roussel and Marine Tondelier running, Dominique de Villepin and Teddy Riner (declared candidates) running, and François Ruffin not running. Gabriel Attal's estimates correspond to the scenario in which he runs instead of Édouard Philippe. Jordan Bardella and Marine Le Pen are modeled as a single RN candidate.
 
-Scenarios that include rarely tested candidates (Gérald Darmanin, Sébastien Lecornu, Bruno Le Maire, Ségolène Royal, Jérôme Guedj, Emmanuel Maurel, Sarah Knafo, Christine Lagarde, François Asselineau), that include neither Édouard Philippe nor Gabriel Attal, that do not include Bruno Retailleau or Éric Zemmour, or that do not include exactly one of Glucksmann, Hollande and Faure are excluded. Scenarios without Nicolas Dupont-Aignan are kept.
+Scenarios that include rarely tested candidates (Gérald Darmanin, Sébastien Lecornu, Bruno Le Maire, Ségolène Royal, Jérôme Guedj, Emmanuel Maurel, Sarah Knafo, Christine Lagarde, François Asselineau), that include neither Édouard Philippe nor Gabriel Attal, that do not include Éric Zemmour, or that do not include exactly one of Glucksmann, Hollande and Faure are excluded. Scenarios without Nicolas Dupont-Aignan are kept.
 
 ### Other Covariates
 

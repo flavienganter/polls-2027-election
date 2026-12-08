@@ -18,11 +18,14 @@ data {
   int<lower=0> K;     // Number of scenario dummies for this candidate
   matrix[N,K] X;      // Scenario dummies (centered)
   vector[K] x_ref;    // Reference scenario (centered)
+  int<lower=0> K_t;   // Number of dummies with a time-varying effect
+  matrix[N,K_t] XT;   // Those dummies (centered) x time (months before the last day)
 
   // Random walk
   int<lower=2> W;     // Number of weekly nodes
   int D;              // Number of days
   matrix[W,D] S;      // Linear interpolation weights (days between two weekly nodes)
+  matrix[D,K_t] XT_ref; // Time-varying dummies x time for the reference scenario, by day
   real<lower=0> sigma_scale; // Prior scale of the weekly innovations (logit scale)
 
 }
@@ -52,7 +55,8 @@ parameters {
   array[F] real lambda;
   array[2] real beta;
   array[2] real nu;
-  vector[K] gamma;
+  vector[K] gamma;           // Scenario effects (on the last day if time-varying)
+  vector[K_t] delta;         // Change of the time-varying effects per 30 days
   real<lower=0> tau_mu;
   real<lower=0> tau_lambda;
 
@@ -76,7 +80,7 @@ transformed parameters {
                          tau_lambda * lambda[id_house[i]] + // House effect
                          U[i,1] * (beta[1] + nu[1] * (id_date[i] - 1)) + // Population definition
                          U[i,2] * (beta[2] + nu[2] * (id_date[i] - 1)) +
-                         X[i] * gamma); // Scenario
+                         X[i] * gamma + XT[i] * delta); // Scenario
 
 }
 model {
@@ -102,6 +106,7 @@ model {
 
     // Scenario effects
     gamma ~ normal(0, 1);
+    delta ~ normal(0, 0.5);
 
 
   // Likelihood: the published value is the rounded version of a latent share
@@ -130,6 +135,6 @@ generated quantities {
   array[D] real<lower=0,upper=1> prob;
   real scen_ref = dot_product(x_ref, gamma);
   for (d in 1:D)
-      prob[d] = inv_logit(trend[d] + scen_ref);
+      prob[d] = inv_logit(trend[d] + scen_ref + XT_ref[d] * delta);
 
 }
