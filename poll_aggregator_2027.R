@@ -81,17 +81,23 @@ library(zoo)
   )
   n_candidates <- 14
 
+  # Candidates whose model is estimated (Tondelier, 4, is not running: her model
+  # is no longer estimated)
+  est_candidates <- setdiff(1:n_candidates, 4)
+
   # Scenario dummies (relative to the scenario in which all dummies are 0: Le Pen,
   # Philippe without Attal, Glucksmann, Roussel, Tondelier, Retailleau,
   # Zemmour, no Ruffin / Lisnard / Villepin / Riner)
   scen_dummies <- c("d_attal_only", "d_attal_plus", "d_hollande", "d_faure", "d_ruffin",
-                   "d_no_tondl", "d_no_roussl", "d_no_rtll", "d_lisnard", "d_villepin", "d_riner", "d_mlp")
+                   "d_no_tondl", "d_no_roussl", "d_no_rtll", "d_lisnard", "d_villepin", "d_riner", "d_mlp",
+                   "d_no_centre")
 
   # Value of each dummy in the reference scenario, by candidate: Le Pen,
-  # Lisnard, Villepin and Riner running for all candidates
+  # Lisnard, Villepin and Riner running, Tondelier not running, for all candidates
   # (Attal: Attal instead of Philippe)
   ref_scenario <- function(cand) {
     ref <- setNames(rep(0, length(scen_dummies)), scen_dummies)
+    ref["d_no_tondl"] <- 1
     ref["d_mlp"]      <- 1
     ref["d_lisnard"]  <- 1
     ref["d_villepin"] <- 1
@@ -113,7 +119,7 @@ data_wide <- read_excel("polls_data_2027.xlsx") %>%
     is.na(c_drmnn), is.na(c_lcrn), is.na(c_lemaire),                    # Other bloc central candidates
     is.na(c_royal), is.na(c_guedj), is.na(c_maurel),                     # Other PS candidates
     (!is.na(c_glcks)) + (!is.na(c_hlld)) + (!is.na(c_faure)) == 1,      # Exactly one PS candidate
-    !is.na(c_philp) | !is.na(c_attl),                                    # Philippe and/or Attal
+    !is.na(c_philp) | !is.na(c_attl) | !is.na(c_lisnard),                # Philippe and/or Attal, or Lisnard
     !is.na(c_zemmr), is.na(c_knafo),                                     # Zemmour (not Knafo)
     is.na(c_lagarde), is.na(c_asselineau)                                # Rarely tested candidates
   ) %>%
@@ -132,7 +138,8 @@ data_wide <- read_excel("polls_data_2027.xlsx") %>%
     d_lisnard    = 1 * !is.na(c_lisnard),
     d_villepin   = 1 * !is.na(c_villpn),
     d_riner      = 1 * !is.na(c_riner),
-    d_mlp        = 1 * !is.na(c_mlp)
+    d_mlp        = 1 * !is.na(c_mlp),
+    d_no_centre  = 1 * (is.na(c_philp) & is.na(c_attl)) # Neither Philippe nor Attal (Lisnard running)
   )
 
 data <- data_wide %>%
@@ -447,7 +454,7 @@ invisible(i)
 }
 
 # Estimate all candidates (the slowest first, to balance the load)
-est_order <- order(table(factor(data$id_candidate, levels = 1:n_candidates)), decreasing = TRUE)
+est_order <- est_candidates[order(table(factor(data$id_candidate, levels = est_candidates)), decreasing = TRUE)]
 res <- parallel::mclapply(est_order, function(i) try(estimate_candidate(i)),
                           mc.cores = n_workers, mc.preschedule = FALSE)
 failed <- est_order[sapply(res, inherits, "try-error")]
@@ -461,7 +468,7 @@ if (length(failed) > 0) stop("Estimation failed for candidate(s): ", paste(faile
 
 ## Get estimates ----
 
-spline_draws <- bind_cols(lapply(1:n_candidates, function(c) get_draws(candidate = c)))
+spline_draws <- bind_cols(lapply(est_candidates, function(c) get_draws(candidate = c)))
 
 
 
@@ -609,7 +616,7 @@ source_text <- paste0(
   "réalisées depuis février 2026 (rapports d'enquête publiés sur le site de la Commission des sondages), agrégées ",
   "à l'aide d'un modèle bayésien tenant compte des principales caractéristiques des enquêtes. Estimations pour ",
   "un scénario où Édouard Philippe, Bruno Retailleau, David Lisnard, Dominique de Villepin et Teddy Riner sont ",
-  "candidats. Gabriel Attal : scénario où il est candidat à la place d'Édouard Philippe. ",
+  "candidats, et Marine Tondelier ne l'est pas. Gabriel Attal : scénario où il est candidat à la place d'Édouard Philippe. ",
   "Dernière mise à jour : ", update_date, "."
 )
 

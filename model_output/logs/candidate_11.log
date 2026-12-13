@@ -6,22 +6,22 @@ Chain 3 Iteration:    1 / 1300 [  0%]  (Warmup)
 Chain 4 Iteration:    1 / 1300 [  0%]  (Warmup) 
 Chain 3 Iteration:  301 / 1300 [ 23%]  (Sampling) 
 Chain 2 Iteration:  301 / 1300 [ 23%]  (Sampling) 
-Chain 1 Iteration:  301 / 1300 [ 23%]  (Sampling) 
 Chain 4 Iteration:  301 / 1300 [ 23%]  (Sampling) 
+Chain 1 Iteration:  301 / 1300 [ 23%]  (Sampling) 
 Chain 3 Iteration:  800 / 1300 [ 61%]  (Sampling) 
-Chain 2 Iteration:  800 / 1300 [ 61%]  (Sampling) 
-Chain 1 Iteration:  800 / 1300 [ 61%]  (Sampling) 
 Chain 4 Iteration:  800 / 1300 [ 61%]  (Sampling) 
+Chain 1 Iteration:  800 / 1300 [ 61%]  (Sampling) 
 Chain 3 Iteration: 1300 / 1300 [100%]  (Sampling) 
-Chain 3 finished in 130.5 seconds.
-Chain 2 Iteration: 1300 / 1300 [100%]  (Sampling) 
-Chain 2 finished in 134.6 seconds.
-Chain 1 Iteration: 1300 / 1300 [100%]  (Sampling) 
-Chain 1 finished in 147.7 seconds.
+Chain 3 finished in 124.4 seconds.
+Chain 2 Iteration:  800 / 1300 [ 61%]  (Sampling) 
 Chain 4 Iteration: 1300 / 1300 [100%]  (Sampling) 
-Chain 4 finished in 151.2 seconds.
+Chain 4 finished in 168.6 seconds.
+Chain 1 Iteration: 1300 / 1300 [100%]  (Sampling) 
+Chain 1 finished in 171.9 seconds.
+Chain 2 Iteration: 1300 / 1300 [100%]  (Sampling) 
+Chain 2 finished in 218.3 seconds.
 
 All 4 chains finished successfully.
-Mean chain execution time: 141.0 seconds.
-Total execution time: 151.3 seconds.
+Mean chain execution time: 170.8 seconds.
+Total execution time: 218.4 seconds.
 
