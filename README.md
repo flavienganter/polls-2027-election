@@ -1,5 +1,7 @@
 # A Poll Aggregator for the 2027 French Presidential Election
 
+Interactive version (in French and English): [www.flavienganter.com/presidentielle-2027](https://www.flavienganter.com/presidentielle-2027/).
+
 Estimates of the voting intentions for the first round of the 2027 French Presidential Election (medians of the posterior distributions, and 95%, 90%, 80%, and 50% high density credible intervals) on December 3, 2026 (reference scenario: Marine Le Pen as the RN candidate, Édouard Philippe, Bruno Retailleau, David Lisnard, Dominique de Villepin and Teddy Riner running; see below for Gabriel Attal):
 
 ![](https://github.com/flavienganter/polls-2027-election/blob/main/polls_france27_latest.png?raw=true)

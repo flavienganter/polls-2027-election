@@ -823,3 +823,53 @@ inst_plot <- inst %>%
   )
 
 save_graph(inst_plot, "polls_france27_latest", inst_size[1], inst_size[2])
+
+
+
+# EXPORT FOR THE WEB PAGE ------------------------------------------------------------------------------
+
+# Daily medians and credible intervals of each candidate (in points), read by the
+# interactive page www.flavienganter.com/presidentielle-2027/ (one list per field
+# to keep the file small; candidates sorted by their latest median)
+dir.create("web", showWarnings = FALSE)
+web_pct <- function(x) round(x * 100, 2)   # 0.01 point: smooth lines (the page shows 0.1)
+web_candidates <- lapply(latest$id_candidate, function(id) {
+  s <- plot_spline_estimates %>% filter(id_candidate == id) %>% arrange(date) %>%
+    # HDIs are computed level by level: force them to nest (differences of ~0.01 point)
+    mutate(lower50 = pmin(lower50, median),  upper50 = pmax(upper50, median),
+           lower80 = pmin(lower80, lower50), upper80 = pmax(upper80, upper50),
+           lower90 = pmin(lower90, lower80), upper90 = pmax(upper90, upper80),
+           lower95 = pmin(lower95, lower90), upper95 = pmax(upper95, upper90))
+  name <- candidate_names[[as.character(id)]]
+  list(
+    id = id, name = name, short = candidate_labels[[as.character(id)]],
+    color = unname(party_colors[name]),
+    series = list(
+      date = format(s$date, "%Y-%m-%d"), median = web_pct(s$median),
+      lo50 = web_pct(s$lower50), hi50 = web_pct(s$upper50),
+      lo80 = web_pct(s$lower80), hi80 = web_pct(s$upper80),
+      lo90 = web_pct(s$lower90), hi90 = web_pct(s$upper90),
+      lo95 = web_pct(s$lower95), hi95 = web_pct(s$upper95)
+    )
+  )
+})
+jsonlite::write_json(
+  list(
+    meta = list(
+      last_poll = format(last_date, "%Y-%m-%d"),
+      updated   = format(Sys.Date(), "%Y-%m-%d"),
+      houses    = c("Cluster17", "Elabe", "Harris Interactive", "Ifop", "Ipsos-BVA", "Odoxa",
+                    "OpinionWay", "Verian", "YouGov"),
+      scenario  = list(
+        fr = paste0("Estimations pour un scénario où Édouard Philippe, Bruno Retailleau, David Lisnard, ",
+                    "Dominique de Villepin et Teddy Riner sont candidats, et Marine Tondelier ne l’est pas. ",
+                    "Gabriel Attal : scénario où il est candidat à la place d’Édouard Philippe."),
+        en = paste0("Estimates for a scenario in which Édouard Philippe, Bruno Retailleau, David Lisnard, ",
+                    "Dominique de Villepin and Teddy Riner run, and Marine Tondelier does not. ",
+                    "Gabriel Attal: scenario in which he runs instead of Édouard Philippe.")
+      )
+    ),
+    candidates = web_candidates
+  ),
+  "web/estimates.json", auto_unbox = TRUE, digits = NA
+)
