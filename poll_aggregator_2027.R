@@ -686,7 +686,7 @@ save_graph <- function(p, name, width, height) {
 
 # Plot sizes (inches)
 evo_size  <- c(7.5, 5)
-inst_size <- c(7.5, 6.3)
+inst_size <- c(6.6, 4.4) # same 3:2 aspect ratio as the evolution plot
 
 
 
@@ -768,8 +768,8 @@ inst <- latest %>% mutate(row = rev(seq_len(n())))
 n_c  <- nrow(inst)
 x_breaks <- seq(0, 40, 10)
 
-# Key for the four credible intervals
-key_x <- c(25.5, 28.6, 31.7, 34.8)
+# Key for the four credible intervals, below the x axis, right-aligned on the panel's right edge (x = 42)
+key_x <- 42 - 2.4 - 3.1 * (3:0)
 key   <- tibble(xmin = key_x, xmax = key_x + 2.4, p = c(.85, .6, .4, .22),
                 lab = c("50 %", "80 %", "90 %", "95 %"))
 band <- function(lo, hi, p) {
@@ -797,25 +797,27 @@ inst_plot <- inst %>%
             color = ink_1, hjust = 0) +
 
   # Key
-  annotate("rect", xmin = key$xmin, xmax = key$xmax, ymin = n_c + .78, ymax = n_c + .98,
+  annotate("rect", xmin = key$xmin, xmax = key$xmax, ymin = -.62, ymax = -.42,
            fill = ink_2, alpha = key$p) +
-  annotate("text", x = (key$xmin + key$xmax) / 2, y = n_c + 1.12, label = key$lab,
-           family = font_book, size = 2.2, color = ink_2, vjust = 0) +
-  annotate("text", x = key_x[1] - .6, y = n_c + .88, label = "Intervalles de crédibilité",
+  annotate("text", x = (key$xmin + key$xmax) / 2, y = -.76, label = key$lab,
+           family = font_book, size = 2.2, color = ink_2, vjust = 1) +
+  annotate("text", x = key_x[1] - .6, y = -.52, label = "Intervalles de crédibilité",
            family = font_book, size = 2.2, color = ink_2, hjust = 1) +
 
   scale_fill_manual(values = party_colors) +
   scale_x_continuous(expand = c(0, 0)) +
   scale_y_continuous(breaks = inst$row, labels = as.character(inst$candidate),
-                     expand = expansion(add = c(.85, 1.35))) +
+                     expand = expansion(add = c(.95, .55))) +
   coord_cartesian(xlim = c(0, 42), clip = "off") +
   labs(
     title = "Intentions de vote au premier tour de la présidentielle 2027",
     subtitle = paste0("Estimation de l'agrégateur au ", last_date_lab, ", en % des suffrages exprimés."),
-    caption = str_wrap(source_text, 165)
+    caption = str_wrap(source_text, 140)
   ) +
   theme_polls() +
   theme(
+    plot.subtitle = element_text(size = 9.3, color = ink_2, lineheight = 1.25, margin = margin(b = 2)),
+    plot.caption  = element_text(size = 6.4, color = ink_3, hjust = 0, lineheight = 1.3, margin = margin(t = 2)),
     axis.text.x = element_blank(),
     axis.text.y = element_text(family = font_med, size = 8.6, color = ink_1, margin = margin(r = 7))
   )
