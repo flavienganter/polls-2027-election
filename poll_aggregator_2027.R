@@ -861,12 +861,12 @@ jsonlite::write_json(
       houses    = c("Cluster17", "Elabe", "Harris Interactive", "Ifop", "Ipsos-BVA", "Odoxa",
                     "OpinionWay", "Verian", "YouGov"),
       scenario  = list(
-        fr = paste0("Estimations pour un scénario où Édouard Philippe, Bruno Retailleau, David Lisnard, ",
+        fr = paste0("Les estimations portent sur un scénario où Édouard Philippe, Bruno Retailleau, David Lisnard, ",
                     "Dominique de Villepin et Teddy Riner sont candidats, et Marine Tondelier ne l’est pas. ",
-                    "Gabriel Attal : scénario où il est candidat à la place d’Édouard Philippe."),
-        en = paste0("Estimates for a scenario in which Édouard Philippe, Bruno Retailleau, David Lisnard, ",
+                    "Les estimations de Gabriel Attal portent sur un scénario où il est candidat à la place d’Édouard Philippe."),
+        en = paste0("The estimates are for a scenario in which Édouard Philippe, Bruno Retailleau, David Lisnard, ",
                     "Dominique de Villepin and Teddy Riner run, and Marine Tondelier does not. ",
-                    "Gabriel Attal: scenario in which he runs instead of Édouard Philippe.")
+                    "Gabriel Attal’s estimates are for a scenario in which he runs instead of Édouard Philippe.")
       )
     ),
     candidates = web_candidates
