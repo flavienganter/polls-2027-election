@@ -13,15 +13,15 @@ Chain 4 Iteration:  800 / 1300 [ 61%]  (Sampling)
 Chain 1 Iteration:  800 / 1300 [ 61%]  (Sampling) 
 Chain 2 Iteration:  800 / 1300 [ 61%]  (Sampling) 
 Chain 3 Iteration: 1300 / 1300 [100%]  (Sampling) 
-Chain 3 finished in 566.4 seconds.
+Chain 3 finished in 520.1 seconds.
 Chain 4 Iteration: 1300 / 1300 [100%]  (Sampling) 
-Chain 4 finished in 587.0 seconds.
+Chain 4 finished in 539.8 seconds.
 Chain 1 Iteration: 1300 / 1300 [100%]  (Sampling) 
-Chain 1 finished in 592.8 seconds.
+Chain 1 finished in 563.1 seconds.
 Chain 2 Iteration: 1300 / 1300 [100%]  (Sampling) 
-Chain 2 finished in 628.1 seconds.
+Chain 2 finished in 579.4 seconds.
 
 All 4 chains finished successfully.
-Mean chain execution time: 593.6 seconds.
-Total execution time: 628.1 seconds.
+Mean chain execution time: 550.6 seconds.
+Total execution time: 579.5 seconds.
 
