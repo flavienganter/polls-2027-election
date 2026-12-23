@@ -59,6 +59,24 @@ library(zoo)
     return(out_variable)
   }
   
+  # Function to select the waves of a rolling poll: successive waves share most of
+  # their respondents, so only waves with no fieldwork day in common are kept,
+  # starting from the most recent one. The selection relies on fieldwork dates, not
+  # on a fixed step (weekends, missing days, windows of unequal length)
+  select_rolling <- function(id, start, end) {
+    waves <- unique(data.frame(id, start, end))
+    waves <- waves[order(waves$end, waves$start, decreasing = TRUE), ]
+    keep  <- waves$id[1]
+    first <- waves$start[1]
+    for (w in seq_len(nrow(waves))[-1]) {
+      if (waves$end[w] < first) {
+        keep  <- c(keep, waves$id[w])
+        first <- waves$start[w]
+      }
+    }
+    keep
+  }
+
   # Function to extract draws
   get_draws <- function(candidate) {
     spline_draws <- readRDS(paste0("model_output/model_aggregator_", candidate, ".rds"))
@@ -141,6 +159,21 @@ data_wide <- read_excel("polls_data_2027.xlsx") %>%
     d_mlp        = 1 * !is.na(c_mlp),
     d_no_centre  = 1 * (is.na(c_philp) & is.na(c_attl)) # Neither Philippe nor Attal (Lisnard running)
   )
+
+# Rolling polls (poll_type "rolling"): keep non-overlapping waves only, by house
+rolling_waves <- data_wide %>%
+  filter(poll_type == "rolling") %>%
+  mutate(
+    start = as.Date(paste(year, month_start, day_start, sep = "-")),
+    end   = as.Date(paste(year, month_end, day_end, sep = "-"))
+  )
+for (h in unique(rolling_waves$house)) {
+  waves_h <- filter(rolling_waves, house == h)
+  dropped <- setdiff(waves_h$id, select_rolling(waves_h$id, waves_h$start, waves_h$end))
+  data_wide <- filter(data_wide, id %nin% dropped)
+  cat("Rolling", h, "-", n_distinct(waves_h$id) - length(dropped), "waves kept out of",
+      n_distinct(waves_h$id), "- dropped ids:", paste(dropped, collapse = ", "), "\n")
+}
 
 data <- data_wide %>%
 
