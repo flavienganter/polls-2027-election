@@ -891,6 +891,7 @@ jsonlite::write_json(
     meta = list(
       last_poll = format(last_date, "%Y-%m-%d"),
       updated   = format(Sys.Date(), "%Y-%m-%d"),
+      checked   = format(Sys.Date(), "%Y-%m-%d"), # Last check for new polls (also changed without re-estimating)
       houses    = c("Cluster17", "Elabe", "Harris Interactive", "Ifop", "Ipsos-BVA", "Odoxa",
                     "OpinionWay", "Verian", "YouGov"),
       scenario  = list(

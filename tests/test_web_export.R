@@ -17,6 +17,9 @@ ids <- sapply(cands, `[[`, "id")
 if (4 %in% ids) fail("Tondelier (4) should not be exported")
 
 last_poll <- d$meta$last_poll
+checked <- d$meta$checked
+if (is.null(checked) || is.na(as.Date(checked, "%Y-%m-%d"))) fail("meta$checked is missing or is not a date")
+if (checked < d$meta$updated) fail("last check for new polls (", checked, ") before the last estimation")
 fields <- c("lo95", "lo90", "lo80", "lo50", "median", "hi50", "hi80", "hi90", "hi95")
 
 last_medians <- c()
